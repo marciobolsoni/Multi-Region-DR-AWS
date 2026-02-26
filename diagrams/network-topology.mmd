@@ -1,0 +1,79 @@
+%%{init: {'theme': 'base', 'themeVariables': {'primaryColor': '#1a3a5c', 'primaryTextColor': '#ffffff', 'primaryBorderColor': '#2d6a9f', 'lineColor': '#555', 'fontSize': '14px'}}}%%
+graph LR
+    subgraph PRIMARY_VPC["PRIMARY VPC — 10.0.0.0/16 (eu-west-1)"]
+        direction TB
+
+        subgraph PUB_AZ1["Public — eu-west-1a\n10.0.1.0/24"]
+            ALB1["ALB Node"]
+            NAT1["NAT GW"]
+        end
+        subgraph PUB_AZ2["Public — eu-west-1b\n10.0.2.0/24"]
+            ALB2["ALB Node"]
+            NAT2["NAT GW"]
+        end
+        subgraph PUB_AZ3["Public — eu-west-1c\n10.0.3.0/24"]
+            ALB3["ALB Node"]
+            NAT3["NAT GW"]
+        end
+
+        subgraph PRIV_AZ1["Private — eu-west-1a\n10.0.11.0/24"]
+            EC2_1["EC2 App\nt3.medium"]
+        end
+        subgraph PRIV_AZ2["Private — eu-west-1b\n10.0.12.0/24"]
+            EC2_2["EC2 App\nt3.medium"]
+        end
+        subgraph PRIV_AZ3["Private — eu-west-1c\n10.0.13.0/24"]
+            EC2_3["EC2 App\nt3.medium"]
+        end
+
+        subgraph DB_AZ1["Database — eu-west-1a\n10.0.21.0/24"]
+            RDS1["Aurora Writer\ndb.r6g.large"]
+        end
+        subgraph DB_AZ2["Database — eu-west-1b\n10.0.22.0/24"]
+            RDS2["Aurora Reader\ndb.r6g.large"]
+        end
+
+        IGW_P["🌐 Internet Gateway"]
+    end
+
+    subgraph SECONDARY_VPC["SECONDARY VPC — 10.1.0.0/16 (eu-central-1)"]
+        direction TB
+
+        subgraph SPUB_AZ1["Public — eu-central-1a\n10.1.1.0/24"]
+            SALB1["ALB Node"]
+            SNAT1["NAT GW"]
+        end
+
+        subgraph SPRIV_AZ1["Private — eu-central-1a\n10.1.11.0/24"]
+            SEC2_1["EC2 App\nt3.small"]
+        end
+
+        subgraph SDB_AZ1["Database — eu-central-1a\n10.1.21.0/24"]
+            SRDS1["Aurora Reader\ndb.r6g.large"]
+        end
+
+        IGW_S["🌐 Internet Gateway"]
+    end
+
+    subgraph SG_RULES["Security Group Rules"]
+        SG1["ALB SG\n0.0.0.0/0 → :443\n0.0.0.0/0 → :80"]
+        SG2["App SG\nALB SG → :8080"]
+        SG3["RDS SG\nApp SG → :5432"]
+    end
+
+    IGW_P --- ALB1 & ALB2 & ALB3
+    ALB1 --> EC2_1
+    ALB2 --> EC2_2
+    ALB3 --> EC2_3
+    EC2_1 & EC2_2 & EC2_3 --> RDS1
+    RDS1 -.->|"Replica"| RDS2
+
+    IGW_S --- SALB1
+    SALB1 --> SEC2_1
+    SEC2_1 --> SRDS1
+
+    RDS1 ==>|"Aurora Global DB\nReplication < 1s"| SRDS1
+
+    style PRIMARY_VPC fill:#e8f5e9,stroke:#2e7d32,stroke-width:3px
+    style SECONDARY_VPC fill:#fff8e1,stroke:#f57f17,stroke-width:3px
+    style SG_RULES fill:#f3e5f5,stroke:#6a1b9a,stroke-width:2px

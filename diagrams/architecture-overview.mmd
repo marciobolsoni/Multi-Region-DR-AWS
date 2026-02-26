@@ -1,0 +1,66 @@
+%%{init: {'theme': 'base', 'themeVariables': {'primaryColor': '#1a3a5c', 'primaryTextColor': '#ffffff', 'primaryBorderColor': '#2d6a9f', 'lineColor': '#2d6a9f', 'secondaryColor': '#e8f4fd', 'tertiaryColor': '#f0f7ff'}}}%%
+graph TB
+    subgraph INTERNET["🌐 Internet / Users"]
+        USER["👤 End Users"]
+    end
+
+    subgraph GLOBAL["☁️ AWS Global Services"]
+        R53["🔀 Route 53\nFailover DNS Policy\nHealth Check Interval: 10s\nFailure Threshold: 3"]
+        HC1["💚 Health Check\nPrimary eu-west-1\n/health endpoint"]
+        HC2["🔴 Health Check\nSecondary eu-central-1\n/health endpoint"]
+    end
+
+    subgraph PRIMARY["🟢 PRIMARY REGION — eu-west-1 (Ireland)  [ACTIVE]"]
+        direction TB
+        subgraph PUB_P["Public Subnets — 3 AZs"]
+            ALB_P["⚖️ Application Load Balancer\nHTTPS:443 | TLS 1.3"]
+        end
+        subgraph PRIV_P["Private Subnets — 3 AZs"]
+            ASG_P["🖥️ Auto Scaling Group\nEC2 t3.medium\nDesired: 2 | Max: 6"]
+        end
+        subgraph DB_P["Database Subnets — 3 AZs"]
+            RDS_P["🗄️ Aurora PostgreSQL\nGlobal DB — WRITER\ndb.r6g.large × 2"]
+        end
+        CW_P["📊 CloudWatch\nAlarms + Dashboards"]
+        SNS_P["🔔 SNS\nDR Alerts"]
+    end
+
+    subgraph SECONDARY["🟡 SECONDARY REGION — eu-central-1 (Frankfurt)  [WARM STANDBY]"]
+        direction TB
+        subgraph PUB_S["Public Subnets — 3 AZs"]
+            ALB_S["⚖️ Application Load Balancer\nHTTPS:443 | TLS 1.3"]
+        end
+        subgraph PRIV_S["Private Subnets — 3 AZs"]
+            ASG_S["🖥️ Auto Scaling Group\nEC2 t3.small\nDesired: 1 | Max: 6"]
+        end
+        subgraph DB_S["Database Subnets — 3 AZs"]
+            RDS_S["🗄️ Aurora PostgreSQL\nGlobal DB — READER\ndb.r6g.large × 1"]
+        end
+        CW_S["📊 CloudWatch\nAlarms + Dashboards"]
+    end
+
+    subgraph REPLICATION["🔄 Cross-Region Replication"]
+        REP["Aurora Global DB\nReplication < 1s lag\nRPO ≈ 1 second"]
+    end
+
+    USER -->|"DNS Query"| R53
+    R53 -->|"HTTPS — Primary Active"| ALB_P
+    R53 -.->|"HTTPS — Failover Only"| ALB_S
+    R53 --- HC1
+    R53 --- HC2
+    HC1 -->|"Health Poll"| ALB_P
+    HC2 -->|"Health Poll"| ALB_S
+    ALB_P --> ASG_P
+    ASG_P --> RDS_P
+    ALB_S --> ASG_S
+    ASG_S --> RDS_S
+    RDS_P -->|"Async Replication\n< 1s lag"| REP
+    REP -->|"Replicated Data"| RDS_S
+    CW_P --> SNS_P
+    CW_S --> SNS_P
+
+    style PRIMARY fill:#e8f5e9,stroke:#2e7d32,stroke-width:2px
+    style SECONDARY fill:#fff8e1,stroke:#f57f17,stroke-width:2px
+    style GLOBAL fill:#e3f2fd,stroke:#1565c0,stroke-width:2px
+    style INTERNET fill:#f3e5f5,stroke:#6a1b9a,stroke-width:2px
+    style REPLICATION fill:#fce4ec,stroke:#c62828,stroke-width:2px

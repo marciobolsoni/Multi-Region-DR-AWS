@@ -1,0 +1,70 @@
+%%{init: {'theme': 'base', 'themeVariables': {'primaryColor': '#1a3a5c', 'primaryTextColor': '#ffffff', 'primaryBorderColor': '#2d6a9f', 'lineColor': '#2d6a9f', 'noteBkgColor': '#e8f4fd', 'noteTextColor': '#1a3a5c'}}}%%
+sequenceDiagram
+    autonumber
+    participant U  as 👤 User
+    participant R53 as 🔀 Route 53
+    participant HC  as 💓 Health Check
+    participant P   as 🟢 Primary (eu-west-1)
+    participant S   as 🟡 Secondary (eu-central-1)
+    participant RDS_P as 🗄️ RDS Primary
+    participant RDS_S as 🗄️ RDS Secondary
+    participant CW  as 📊 CloudWatch
+    participant SNS as 🔔 SNS / Ops Team
+
+    Note over U,SNS: ── NORMAL OPERATION ──────────────────────────────────────
+
+    loop Every 10 seconds
+        HC->>P: GET /health (HTTPS)
+        P-->>HC: 200 OK ✅
+        HC->>R53: Status: Healthy
+    end
+
+    U->>R53: DNS Query: app.domain.com
+    R53-->>U: A Record → Primary ALB IP
+    U->>P: HTTPS Request
+    P->>RDS_P: DB Query
+    RDS_P-->>P: Response
+    P-->>U: 200 OK
+
+    Note over RDS_P,RDS_S: Aurora Global DB replicates continuously (< 1s lag)
+    RDS_P--)RDS_S: Async Replication
+
+    Note over U,SNS: ── PRIMARY REGION FAILURE ────────────────────────────────
+
+    P-xHC: ❌ Health check fails (3 consecutive failures = 30s)
+    HC->>CW: Alarm: HealthCheckStatus < 1
+    CW->>SNS: 🚨 ALERT: Primary region DOWN
+    SNS->>SNS: Email / PagerDuty notification sent
+
+    Note over R53: Route 53 detects failure after 3rd consecutive check failure (~30s)
+
+    R53->>R53: Failover: Switch DNS to Secondary ALB
+    Note over R53: TTL flush — DNS propagates in < 60s
+
+    U->>R53: DNS Query: app.domain.com
+    R53-->>U: A Record → Secondary ALB IP 🔄
+    U->>S: HTTPS Request (now routed to Frankfurt)
+
+    Note over S,RDS_S: ── SECONDARY PROMOTION ──────────────────────────────────
+
+    CW->>S: Trigger: Scale-out ASG (desired: 1 → 4)
+    S->>S: New EC2 instances launching...
+
+    Note over RDS_S: Manual or automated RDS Global DB promotion
+    RDS_S->>RDS_S: Promoted to standalone writer cluster
+    S->>RDS_S: DB Query (now writer)
+    RDS_S-->>S: Response
+    S-->>U: 200 OK ✅
+
+    Note over U,SNS: ── RTO ACHIEVED < 5 MINUTES ──────────────────────────────
+
+    SNS->>SNS: 📧 Notification: Failover complete\nSecondary region active
+
+    Note over U,SNS: ── FAILBACK (after primary restored) ────────────────────
+
+    P->>HC: Health check passes ✅
+    HC->>R53: Status: Healthy
+    SNS->>SNS: 📧 Notification: Primary healthy — initiate failback
+    Note over RDS_P,RDS_S: Re-establish Global DB cluster\nPrimary becomes writer again
+    RDS_P->>RDS_S: Re-sync data
+    R53->>R53: Switch DNS back to Primary ALB

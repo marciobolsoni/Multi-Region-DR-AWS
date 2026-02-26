@@ -1,0 +1,30 @@
+%%{init: {'theme': 'base', 'themeVariables': {'primaryColor': '#1a3a5c', 'primaryTextColor': '#ffffff', 'primaryBorderColor': '#2d6a9f'}}}%%
+gantt
+    title RTO Timeline — Failover to Secondary Region (Target: < 5 minutes)
+    dateFormat  mm:ss
+    axisFormat  %M:%S
+
+    section Detection
+    Route53 health check polls (10s interval)   :active,  det1, 00:00, 00:10
+    3 consecutive failures required             :active,  det2, 00:10, 00:30
+    CloudWatch alarm triggers                   :crit,    det3, 00:30, 00:35
+    SNS alert sent to ops team                  :done,    det4, 00:35, 00:40
+
+    section DNS Failover
+    Route53 switches to secondary record        :crit,    dns1, 00:30, 00:45
+    DNS TTL propagation (low TTL = 60s)         :active,  dns2, 00:45, 01:45
+
+    section Secondary Activation
+    CloudWatch triggers ASG scale-out           :active,  asg1, 00:35, 00:50
+    EC2 instances launching (warm AMI)          :active,  asg2, 00:50, 02:00
+    ALB health checks pass                      :active,  alb1, 02:00, 02:30
+
+    section Database Promotion
+    RDS Global DB detach from primary           :crit,    rds1, 00:40, 01:40
+    Secondary cluster promoted to writer        :crit,    rds2, 01:40, 02:40
+    Application reconnects to new writer        :active,  rds3, 02:40, 03:00
+
+    section Traffic Restored
+    First user requests served by secondary     :done,    tr1,  02:30, 03:00
+    Full capacity reached                       :done,    tr2,  03:00, 04:30
+    RTO achieved ✅                             :milestone, rto, 04:30, 0d
